@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
+import { isAllowedOrigin } from "./access.js";
 import {
   db,
   findEvent,
@@ -101,9 +102,7 @@ router.get("/trading/market", async (request, response) => {
 });
 
 router.post("/trading/orders", async (request, response) => {
-  const origin = request.get("origin");
-  if (request.get("sec-fetch-site") === "cross-site"
-      || (origin && !["http://127.0.0.1:5173", "http://localhost:5173", "http://127.0.0.1:3001", "http://localhost:3001"].includes(origin))) {
+  if (!isAllowedOrigin(request, process.env.NODE_ENV === "production" ? process.env.APP_PUBLIC_ORIGIN : undefined)) {
     throw new ApiError(403, "Origine non autorisée.");
   }
   if (!request.is("application/json")) throw new ApiError(415, "Un ordre JSON est requis.");

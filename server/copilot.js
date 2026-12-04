@@ -32,7 +32,9 @@ export class CopilotFileError extends Error {
 async function getClient() {
   if (!clientPromise) {
     clientPromise = (async () => {
-      const client = new CopilotClient();
+      const client = new CopilotClient(process.env.COPILOT_GITHUB_TOKEN
+        ? { gitHubToken: process.env.COPILOT_GITHUB_TOKEN }
+        : {});
       await client.start();
       return client;
     })().catch((error) => {

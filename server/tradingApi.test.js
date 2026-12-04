@@ -79,3 +79,25 @@ test("team chat API filters private conversations before pagination", async () =
   assert.deepEqual(after.map((message) => message.content), ["Bonjour"]);
   assert.equal((await fetch(`${root}/api/team-chat?conversation=unknown`)).status, 400);
 });
+
+test("manual orders accept only the configured production origin", async () => {
+  const previousEnvironment = process.env.NODE_ENV;
+  const previousOrigin = process.env.APP_PUBLIC_ORIGIN;
+  process.env.NODE_ENV = "production";
+  process.env.APP_PUBLIC_ORIGIN = "https://trading.example.com";
+  marketUnavailable = false;
+  try {
+    const body = JSON.stringify({ id: "00000000-0000-4000-8000-000000000003", asset: "BTC", action: "BUY", amountUsd: 51, stopPrice: 90 });
+    const post = (origin) => fetch(`${root}/api/trading/orders`, {
+      method: "POST", headers: { "content-type": "application/json", origin }, body,
+    });
+    assert.equal((await post("https://evil.example")).status, 403);
+    assert.equal((await post("http://localhost:5173")).status, 403);
+    assert.equal((await post("https://trading.example.com")).status, 422);
+  } finally {
+    if (previousEnvironment === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousEnvironment;
+    if (previousOrigin === undefined) delete process.env.APP_PUBLIC_ORIGIN;
+    else process.env.APP_PUBLIC_ORIGIN = previousOrigin;
+  }
+});

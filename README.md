@@ -38,6 +38,76 @@ npm install
 npm run dev
 ```
 
+## Deploy on Coolify
+
+The included Dockerfile builds the React frontend and runs it with the Express
+API on port `3001`. This is a single-user application: production requires HTTP
+Basic authentication on the frontend and API. All authenticated users have the
+same access. The application does not implement rate limiting or account lockout;
+configure rate limiting at the reverse proxy or restrict access using a VPN as
+an additional precaution. HTTPS is essential because Basic credentials are
+reusable and are not encrypted by Basic authentication itself.
+
+1. Create a Coolify application from this Git repository and select the
+   **Dockerfile** build pack. Expose port `3001`, configure a domain and enable
+   HTTPS. Do not expose the container port directly to the Internet.
+2. Set these runtime environment variables in Coolify, not in Git:
+   - `APP_USERNAME`: the login name (no colon).
+   - `APP_PASSWORD`: a unique strong password of at least 16 characters.
+   - `APP_PUBLIC_ORIGIN`: the exact HTTPS origin, for example
+     `https://trading.example.com`, without a trailing slash or path. It must
+     match the address used in the browser, including any non-default port.
+   - `COPILOT_GITHUB_TOKEN`: a token for a GitHub account authorized to use
+     Copilot. Set it as a secret in Coolify; do not commit it. The app can
+     start without it, but agent requests require working Copilot credentials.
+3. Before the first deployment, add persistent storage mounts at both
+   `/app/data` (SQLite) and `/app/workspace/copilot` (agent files). Coolify
+   volume mounts work for a new installation; use directory mounts if you need
+   known server paths for migrating existing data. The container runs as UID
+   and GID `1000`, which must have read/write access to both mounts.
+4. Deploy **one instance only**. SQLite, the virtual timeline and agent
+   automation are not designed to be shared by multiple replicas. The timeline
+   and trading analysis only run while the server is running; agent usage can
+   incur Copilot costs. Trading remains simulated.
+5. Open the HTTPS domain and sign in. `/api/health` is also protected and
+   requires the same credentials. Check the application logs for startup,
+   Copilot or Kraken errors.
+
+Production refuses to start without valid authentication settings. The
+application rejects cross-origin state-changing requests, including manual
+orders. Use the same HTTPS origin for the frontend and API; do not configure a
+second public frontend origin. The production container includes Chromium for
+the optional BANJ website-study feature.
+
+### Transfer the existing local data privately
+
+The Git repository and Docker build intentionally exclude `data/`, `workspace/`
+and environment files. Publishing them would expose conversations and portfolio
+data in the public Git history. Transfer data directly to the Coolify server
+over SSH instead:
+
+1. Pause the virtual timeline and stop the local API cleanly. Wait for any
+   active analysis to finish and for the process to exit. Also stop the
+   Coolify application before replacing any existing data. Never copy a live
+   SQLite database without a consistent backup: it uses WAL files.
+2. On the Coolify server, prepare two **new, empty, private** directories. Copy
+   the complete local `data/` directory, including any SQLite WAL files, into
+   the first, and the complete local `workspace/copilot/` directory into the
+   second using `scp` or another secure transfer. Do not put either in Git.
+   Set ownership/permissions so container UID/GID `1000` can write them, and
+   configure those directories as Coolify directory mounts at `/app/data` and
+   `/app/workspace/copilot`, respectively. Keep the two directories private on
+   the server; for example, use mode `700`.
+3. Start the Coolify application and verify the calendar, chats, portfolio,
+   agent files and timeline before resuming automation. Avoid running both the
+   old and new instance simultaneously: their data will diverge.
+
+Persistent storage survives container replacement but is not a backup.
+Schedule private, off-server backups of both mounts and test restoration.
+Ensure the SQLite backup is consistent: stop the application first or use
+SQLite's online backup API; do not archive only the main database while it is
+running. Restore the database and agent files together.
+
 ## Copilot CLI and Node.js API
 
 The project installs both the `copilot` CLI and GitHub's official Node.js SDK. Sign in once from the project directory if needed:

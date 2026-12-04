@@ -1,4 +1,7 @@
 import express from "express";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { productionAccess } from "./server/access.js";
 import { db } from "./server/database.js";
 import calendarApi, { ApiError } from "./server/routes.js";
 import {
@@ -23,7 +26,8 @@ import {
 } from "./server/websiteStudy.js";
 import { hasActiveTradingRuns } from "./server/trading.js";
 
-const HOST = "127.0.0.1";
+const production = process.env.NODE_ENV === "production";
+const HOST = process.env.HOST || (production ? "0.0.0.0" : "127.0.0.1");
 const PORT = Number(process.env.PORT || process.env.COPILOT_SERVER_PORT || 3001);
 const MAX_PROMPT_LENGTH = 8_000;
 let activeCopilotRequests = 0;
@@ -31,6 +35,13 @@ let shuttingDown = false;
 
 const app = express();
 app.disable("x-powered-by");
+if (production) {
+  app.use(productionAccess({
+    username: process.env.APP_USERNAME,
+    password: process.env.APP_PASSWORD,
+    publicOrigin: process.env.APP_PUBLIC_ORIGIN,
+  }));
+}
 app.use(express.json({ limit: "16kb", strict: true }));
 
 await initializeBanjStudy();
@@ -180,6 +191,14 @@ app.post("/api/copilot", async (request, response, next) => {
     activeCopilotRequests -= 1;
   }
 });
+
+if (production) {
+  const dist = join(dirname(fileURLToPath(import.meta.url)), "dist");
+  app.use(express.static(dist, { index: false }));
+  app.get(/^(?!\/api(?:\/|$)).*/, (_request, response) => {
+    response.sendFile(join(dist, "index.html"));
+  });
+}
 
 app.use((error, request, response, _next) => {
   if (error instanceof ApiError) {
